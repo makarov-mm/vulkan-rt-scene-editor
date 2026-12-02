@@ -1616,14 +1616,17 @@ void SceneEditor::createDescriptors() {
 VkShaderModule SceneEditor::loadShader(const char* path) {
     std::ifstream f(path, std::ios::binary | std::ios::ate);
     if (!f) throw std::runtime_error(std::string("Cannot open shader: ") + path);
-    size_t size = (size_t)f.tellg();
-    std::vector<char> code(size);
+    const std::streamoff byteCount = f.tellg();
+    if (byteCount < 20 || byteCount % 4 != 0)
+        throw std::runtime_error(std::string("Invalid SPIR-V size: ") + path);
+    std::vector<uint32_t> code(static_cast<size_t>(byteCount / 4));
     f.seekg(0);
-    f.read(code.data(), size);
+    if (!f.read(reinterpret_cast<char*>(code.data()), byteCount) || code.front() != 0x07230203u)
+        throw std::runtime_error(std::string("Invalid SPIR-V shader: ") + path);
 
     VkShaderModuleCreateInfo ci{ VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO };
-    ci.codeSize = size;
-    ci.pCode = reinterpret_cast<const uint32_t*>(code.data());
+    ci.codeSize = code.size() * sizeof(uint32_t);
+    ci.pCode = code.data();
     VkShaderModule mod;
     vkCheck(vkCreateShaderModule(dev, &ci, nullptr, &mod), "create shader module");
     return mod;
